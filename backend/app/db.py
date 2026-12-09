@@ -27,7 +27,7 @@ outputs = Table(
     Column("id", Integer, primary_key=True), Column("device_id", String(64), nullable=False),
     Column("ts", DateTime, nullable=False),
     Column("pA", JSON), Column("zB", Float), Column("sC", Float), Column("z_targets", JSON),
-    Column("a_contrib", JSON), Column("c_share", JSON),
+    Column("a_contrib", JSON), Column("c_share", JSON), Column("pred", JSON),
     Column("status", Integer), Column("fault_class", Integer), Column("explanation", Text),
     UniqueConstraint("device_id", "ts"), Index("ix_outputs_dev_ts", "device_id", "ts"))
 
@@ -42,3 +42,7 @@ alerts = Table(
 
 def init():
     meta.create_all(engine)
+    if engine.dialect.name == "postgresql":   # columns added after the first deploy
+        from sqlalchemy import text
+        with engine.begin() as c:
+            c.execute(text("ALTER TABLE outputs ADD COLUMN IF NOT EXISTS pred JSON"))

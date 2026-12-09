@@ -38,5 +38,12 @@ cfg = dict(
            bins=T.bins, sd={str(k): v.tolist() for k, v in T.bsd.items()}),
     C=dict(window=T.cp["window"], x_mu=T.csx.mu.tolist(), x_sd=T.csx.sd.tolist(), tau_low=T.tauC["low"], tau_high=T.tauC["high"]),
     thresholds=thr, thermal_ref=list(map(float, meta["tref"])), classes=C.CLASSES)
+# daily performance index baseline for the live CUSUM (same definition as scripts/evaluate_twin.py)
+import pandas as pd
+VAc = pd.read_pickle(C.PROCESSED / "val_clean.pkl"); g = VAc[VAc.G >= 300]; dd = g.ts.dt.date
+piv = pd.concat([g.groupby(dd)[f"{m}_P"].sum() / g.groupby(dd)[f"{m}_P_exp"].sum() for m in ("pv", "pvt")])
+sd = float(piv.std())
+cfg["degradation"] = dict(mu=float(piv.mean()), k=0.5 * sd, h=5 * sd, G_min=300,
+                          note="daily sum(P)/sum(P_exp), validation clean stream")
 json.dump(cfg, open(D / "twin_config.json", "w"), indent=1)
 print("deploy bundle:", sorted(p.name for p in D.iterdir()))

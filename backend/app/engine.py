@@ -95,7 +95,10 @@ class DeployedTwin:
         out = []
         for i in range(len(F) - n_new, len(F)):
             row = F.iloc[i]; day = row.G >= C.DAY_G
-            rec = dict(ts=row.ts, pA=[1.0] + [0.0] * 9, zB=0.0, sC=0.0, z_targets=None, a_contrib=None, c_share=None)
+            rec = dict(ts=row.ts, pA=[1.0] + [0.0] * 9, zB=0.0, sC=0.0, z_targets=None, a_contrib=None, c_share=None, pred={})
+            for m in ("pv", "pvt"):   # physics (single-diode) expected power, used by the degradation index
+                v = row.get(f"{m}_P_exp")
+                if v is not None and np.isfinite(v): rec["pred"][f"phys_{m}_P"] = float(v)
             if day:
                 x = F[self.cfg["features_A"]].values[i:i + 1].astype(np.float32)
                 dm = xgb.DMatrix(x, feature_names=self.cfg["features_A"])
@@ -111,6 +114,7 @@ class DeployedTwin:
                     r = F[self.cfg["B_targets"]].values[i].astype(float) - pred
                     gb = int(np.digitize(row.G, b["bins"])); sd = self.bsd.get(gb, self.bsd[max(self.bsd)])
                     z = r / sd; rec["z_targets"] = dict(zip(self.cfg["B_targets"], map(float, z)))
+                    rec["pred"].update({f"exp_{k}": float(v) for k, v in zip(self.cfg["B_targets"], pred)})
                     rec["zB"] = float(np.abs(z).max())
                 c = self.cfg["C"]; w = self._window(F, self.cfg["features_C"], c["window"], i)
                 if w is not None:

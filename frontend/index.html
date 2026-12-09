@@ -1,70 +1,204 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PV/PVT Digital Twin · KNUST Griffin rig</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PVT Digital Twin — KNUST MPhil</title>
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
 </head>
 <body>
-<header>
-  <div>
-    <h1>PV/PVT Digital Twin</h1>
-    <p class="sub">Performance monitoring and early fault detection · Griffin PV and PVT test rig</p>
+
+<div class="header">
+  <div class="header-left">
+    <h1>☀️ PVT Digital Twin Monitoring System</h1>
+    <p>Brakohiapa Amoako Kofi · MPhil Mechanical Engineering · KNUST · Griffin PV/PVT test rig</p>
   </div>
-  <div class="controls">
-    <label for="device">Source</label>
-    <select id="device"></select>
+  <div class="header-right">
+    <select id="device" aria-label="Data source"></select>
+    <div class="live-badge" id="liveBadge"><div class="live-dot"></div><span id="liveText">Connecting…</span></div>
+  </div>
+</div>
+
+<div class="nav">
+  <div class="tab active" data-page="overview">📊 Overview</div>
+  <div class="tab" data-page="realtime">🔴 Real-Time Monitor</div>
+  <div class="tab" data-page="faults">⚠️ Fault Detection</div>
+  <div class="tab" data-page="degradation">📉 Degradation</div>
+  <div class="tab" data-page="models">🤖 Model Performance</div>
+  <div class="tab" data-page="methodology">📋 DT Build Steps</div>
+</div>
+
+<!-- ═════════════ OVERVIEW ═════════════ -->
+<div id="page-overview" class="page active">
+  <div id="mainAlert" class="alert-banner alert-normal"><span class="ic">🟢</span><span id="mainAlertText">Waiting for the first scored record…</span></div>
+
+  <div class="grid-4 mb">
+    <div class="card"><h3>Records Processed</h3><div class="kpi-val c-accent" id="kRecords">–</div><div class="kpi-sub" id="kRecordsSub">15-min intervals</div><span class="kpi-badge badge-blue" id="kSource">Live</span></div>
+    <div class="card"><h3>Alerts Raised</h3><div class="kpi-val c-orange" id="kAlerts">–</div><div class="kpi-sub" id="kAlertsSub"></div><span class="kpi-badge badge-orange">Decision layer A + B + C</span></div>
+    <div class="card"><h3>Fault Episodes Detected</h3><div class="kpi-val c-green" id="kRecall">–</div><div class="kpi-sub" id="kRecallSub"></div><span class="kpi-badge badge-green">Offline test, 2019 data</span></div>
+    <div class="card"><h3>Avg Thermal Gain</h3><div class="kpi-val c-purple" id="kGain">–</div><div class="kpi-sub">T3 outlet − T1 inlet, daytime</div><span class="kpi-badge badge-blue" id="kGainSub">Live</span></div>
+  </div>
+
+  <div class="grid-2 mb">
+    <div class="card"><h3>Daily Insolation & Energy Output</h3><div class="chart"><canvas id="cDaily"></canvas></div></div>
+    <div class="card"><h3>Daily Twin Status (share of daytime records)</h3><div class="chart"><canvas id="cDailyStatus"></canvas></div></div>
+  </div>
+
+  <div class="grid-3">
+    <div class="card"><h3>System Health — Key Parameters</h3><div id="healthBars"></div></div>
+    <div class="card"><h3>Daytime Status Distribution</h3><div class="chart"><canvas id="cStatusPie"></canvas></div></div>
+    <div class="card"><h3>Sensor Averages (daytime)</h3><div id="sensorRows"></div></div>
+  </div>
+</div>
+
+<!-- ═════════════ REAL-TIME ═════════════ -->
+<div id="page-realtime" class="page">
+  <div class="alert-banner alert-anomaly"><span class="ic">⚡</span><span><strong>Live Twin Feed:</strong>&nbsp;each 15-minute record is scored as it arrives. Model B predicts what the rig should be doing from the weather and inlet conditions; the gap between observed and expected is the twin's main health signal.</span></div>
+
+  <div class="controls-row">
     <label for="hours">Window</label>
     <select id="hours"><option value="24">24 h</option><option value="48" selected>48 h</option><option value="168">7 days</option></select>
+    <span class="muted" id="lastTs"></span>
   </div>
-</header>
 
-<main>
-  <section class="row">
-    <div class="card status" id="statusCard">
-      <div class="label">Current status</div>
-      <div class="big" id="statusText">Connecting…</div>
-      <div class="muted" id="statusTime"></div>
-      <p id="statusExpl"></p>
+  <div class="grid-4 mb">
+    <div class="card"><h3>Last Observed T3 Outlet</h3><div class="kpi-val c-accent" id="lT3">–</div><div class="kpi-sub">°C — fluid outlet temperature</div></div>
+    <div class="card"><h3>Expected T3 (Model B)</h3><div class="kpi-val c-purple" id="lT3e">–</div><div class="kpi-sub">°C — T1 inlet + predicted rise</div></div>
+    <div class="card"><h3>Residual (Obs − Exp)</h3><div class="kpi-val" id="lRes">–</div><div class="kpi-sub" id="lResZ">standardised residual</div></div>
+    <div class="card"><h3>Fault Probability</h3><div class="kpi-val" id="lProb">–</div><div class="kpi-sub" id="lProbSub">Model A, most likely fault class</div></div>
+  </div>
+
+  <div class="grid-2 mb">
+    <div class="card"><h3>Observed vs Expected T3 Outlet Temperature</h3><div class="chart"><canvas id="cT3"></canvas></div></div>
+    <div class="card"><h3>Observed vs Expected Electrical Power</h3><div class="chart"><canvas id="cPow"></canvas></div></div>
+    <div class="card"><h3>Model B — Largest Standardised Residual</h3><div class="chart"><canvas id="cZ"></canvas></div></div>
+    <div class="card"><h3>Model C — Reconstruction Error (Anomaly Score)</h3><div class="chart"><canvas id="cS"></canvas></div></div>
+  </div>
+
+  <div class="card mb"><h3>Twin Status Timeline</h3><div class="chart" style="height:180px"><canvas id="cStatus"></canvas></div>
+    <p class="note" id="truthNote" hidden>Replay mode: the grey band marks where a fault was injected into the 2019 test data. The models never see it; it is shown so you can judge the twin.</p></div>
+
+  <div class="card">
+    <h3>Recent Monitoring Log — Last 60 Daytime Records</h3>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Timestamp</th><th>Irradiance (W/m²)</th><th>T4 PV Module (°C)</th><th>Thermal Gain (°C)</th><th>Expected T3 (°C)</th><th>Observed T3 (°C)</th><th>Max |z| (σ)</th><th>Anomaly Score</th><th>Fault Prob (%)</th><th>DT Status</th></tr></thead>
+      <tbody id="logBody"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<!-- ═════════════ FAULTS ═════════════ -->
+<div id="page-faults" class="page">
+  <div class="grid-3 mb">
+    <div class="card"><h3>Fault Alerts</h3><div class="kpi-val c-red" id="fFault">–</div><div class="kpi-sub">Confirmed by two models, persistent</div><span class="kpi-badge badge-red" id="fFaultSub">Live</span></div>
+    <div class="card"><h3>Warnings</h3><div class="kpi-val c-orange" id="fWarn">–</div><div class="kpi-sub">Single-model or short-lived deviations</div><span class="kpi-badge badge-orange">Live</span></div>
+    <div class="card"><h3>Most Frequent Diagnosis</h3><div class="kpi-val c-yellow small" id="fTop">–</div><div class="kpi-sub" id="fTopSub"></div><span class="kpi-badge badge-yellow">Model A class</span></div>
+  </div>
+
+  <div class="grid-2 mb">
+    <div class="card"><h3>Alerts by Diagnosis (live)</h3><div class="chart"><canvas id="cAlertClass"></canvas></div></div>
+    <div class="card"><h3>Detection Rate by Fault Type (offline test, 179 episodes)</h3><div class="chart"><canvas id="cRecallClass"></canvas></div></div>
+  </div>
+
+  <div class="card mb">
+    <h3>Alert Log with Explanations</h3>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Start</th><th>End</th><th>Level</th><th>Diagnosis</th><th class="wrap">Why the twin raised it</th><th>State</th></tr></thead>
+      <tbody id="alertBody"></tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <h3>⚠️ Fault Classification Framework</h3>
+    <div class="grid-3">
+      <div class="box box-red"><div class="box-title c-red">🔴 FAULT</div><p id="ruleFault"></p></div>
+      <div class="box box-orange"><div class="box-title c-orange">🟠 WARNING</div><p id="ruleWarn"></p></div>
+      <div class="box box-yellow"><div class="box-title c-yellow">🟡 DEGRADATION (slow)</div><p id="ruleDeg"></p></div>
     </div>
-    <div class="card kpis">
-      <div><span class="label">Irradiance</span><span class="val" id="kG">–</span><span class="unit">W/m²</span></div>
-      <div><span class="label">PV power</span><span class="val" id="kPV">–</span><span class="unit">W</span></div>
-      <div><span class="label">PVT power</span><span class="val" id="kPVT">–</span><span class="unit">W</span></div>
-      <div><span class="label">PVT outlet − inlet</span><span class="val" id="kdT">–</span><span class="unit">K</span></div>
-      <div><span class="label">Model B residual</span><span class="val" id="kZ">–</span><span class="unit">σ</span></div>
-      <div><span class="label">Model C error</span><span class="val" id="kS">–</span><span class="unit"></span></div>
+    <div class="subhead">ALERT DECISION LOGIC (Digital Twin Pipeline)</div>
+    <div class="code" id="logic"></div>
+  </div>
+</div>
+
+<!-- ═════════════ DEGRADATION ═════════════ -->
+<div id="page-degradation" class="page">
+  <div class="alert-banner alert-degrad"><span class="ic">📉</span><span><strong>Degradation Tracker:</strong>&nbsp;each day the twin divides the measured PV and PVT energy by the energy the single-diode model expects for the same sun and temperature (records with irradiance ≥ 300 W/m²). A CUSUM chart accumulates any sustained shortfall. Days with an hour or more of Fault status are left out, because those losses are handled as alerts.</span></div>
+
+  <div class="grid-4 mb">
+    <div class="card"><h3>PV Performance Index</h3><div class="kpi-val c-accent" id="dPv">–</div><div class="kpi-sub" id="dPvSub">latest valid day</div></div>
+    <div class="card"><h3>PVT Performance Index</h3><div class="kpi-val c-purple" id="dPvt">–</div><div class="kpi-sub" id="dPvtSub">latest valid day</div></div>
+    <div class="card"><h3>CUSUM Status</h3><div class="kpi-val" id="dCusum">–</div><div class="kpi-sub" id="dCusumSub"></div></div>
+    <div class="card"><h3>Detection Sensitivity</h3><div class="kpi-val c-green" id="dSens">–</div><div class="kpi-sub" id="dSensSub"></div></div>
+  </div>
+
+  <div class="grid-2 mb">
+    <div class="card"><h3>Daily Performance Index (measured ÷ expected energy)</h3><div class="chart"><canvas id="cPI"></canvas></div></div>
+    <div class="card"><h3>CUSUM of Shortfall (alarm when above h)</h3><div class="chart"><canvas id="cCusum"></canvas></div></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card"><h3>Daily Mean Thermal Gain (T3 − T1, daytime)</h3><div class="chart"><canvas id="cGain"></canvas></div></div>
+    <div class="card"><h3>Degradation Interpretation Guide</h3>
+      <div id="degGuide"></div>
+      <div class="formula" id="degFormula"></div>
     </div>
-  </section>
+  </div>
+</div>
 
-  <section class="card">
-    <h2>Twin status over time</h2>
-    <div class="chart short"><canvas id="cStatus"></canvas></div>
-    <p class="note" id="truthNote" hidden>Replay mode: the lower band shows where a fault was injected into the 2019 test data. The models never see it.</p>
-  </section>
+<!-- ═════════════ MODELS ═════════════ -->
+<div id="page-models" class="page">
+  <div class="grid-3 mb">
+    <div class="card"><h3>🅰 Model A — Fault Classifier</h3><div id="mA"></div></div>
+    <div class="card"><h3>🅱 Model B — Performance Model</h3><div id="mB"></div></div>
+    <div class="card"><h3>🅲 Model C — Anomaly Detector</h3><div id="mC"></div></div>
+  </div>
 
-  <section class="grid2">
-    <div class="card"><h2>Electrical output</h2><div class="chart"><canvas id="cPower"></canvas></div></div>
-    <div class="card"><h2>Temperatures</h2><div class="chart"><canvas id="cTemp"></canvas></div></div>
-    <div class="card"><h2>Model B: largest standardised residual</h2><div class="chart"><canvas id="cZ"></canvas></div></div>
-    <div class="card"><h2>Model C: reconstruction error</h2><div class="chart"><canvas id="cS"></canvas></div></div>
-  </section>
+  <div class="grid-2 mb">
+    <div class="card"><h3>Detection vs False Alarms (offline test)</h3><div class="chart"><canvas id="cCurve"></canvas></div>
+      <p class="note">Each line traces one detector as its alarm threshold is relaxed. Up and to the left is better.</p></div>
+    <div class="card"><h3>Model B Accuracy by Predicted Quantity (R², test set)</h3><div class="chart"><canvas id="cR2"></canvas></div>
+      <p class="note">Grey bars: a naive model that repeats the previous reading. Five training seeds; mean shown.</p></div>
+  </div>
 
-  <section class="card">
-    <h2>Alerts</h2>
-    <table id="alerts"><thead><tr><th>Start</th><th>End</th><th>Level</th><th>Diagnosis</th><th>Explanation</th><th>State</th></tr></thead><tbody></tbody></table>
-  </section>
+  <div class="grid-2 mb">
+    <div class="card"><h3>Digital Twin Architecture — Data Flow</h3>
+      <div class="flow">
+        <div class="flow-box">🔬 <strong>Griffin PV + PVT rig</strong> → 5 temperatures, irradiance, weather, PV and PVT current and voltage, coolant flow</div>
+        <div class="flow-arrow">↓ 15-min records (Raspberry Pi → /api/ingest)</div>
+        <div class="flow-box">🧮 <strong>Physics layer</strong> → single-diode expected power, cell temperature, heat-gain reference</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-row">
+          <div class="flow-model m-red"><strong>Model A</strong><br>XGBoost<br>fault class + SHAP</div>
+          <div class="flow-model m-blue"><strong>Model B</strong><br>LSTM<br>expected behaviour</div>
+          <div class="flow-model m-orange"><strong>Model C</strong><br>LSTM autoencoder<br>anomaly score</div>
+        </div>
+        <div class="flow-arrow">↓ Decision fusion with persistence rules</div>
+        <div class="flow-box f-green">📊 <strong>Dashboard + alerts:</strong> NORMAL / WARNING / FAULT, diagnosis, plain-language explanation, CUSUM degradation</div>
+      </div>
+    </div>
+    <div class="card"><h3>How the Twin Compares with Each Model Alone</h3><div class="tbl-wrap"><table id="cmpTable"></table></div>
+      <p class="note" id="cmpNote"></p></div>
+  </div>
 
-  <footer>
-    Models: A — XGBoost fault classifier (TreeSHAP evidence); B — LSTM performance model; C — LSTM autoencoder.
-    Decision layer combines them with persistence rules. MPhil research, Department of Mechanical Engineering, KNUST.
-    <span id="health"></span>
-  </footer>
-</main>
+  <div class="card"><h3>Digital Twin Validation Summary</h3>
+    <div class="grid-3 summary">
+      <div><div class="sum-val c-green" id="sRecall">–</div><div class="sum-lbl" id="sRecallL"></div></div>
+      <div class="mid"><div class="sum-val c-orange" id="sFA">–</div><div class="sum-lbl" id="sFAL"></div></div>
+      <div><div class="sum-val c-accent" id="sSeed">–</div><div class="sum-lbl" id="sSeedL"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═════════════ METHODOLOGY ═════════════ -->
+<div id="page-methodology" class="page">
+  <div class="alert-banner alert-normal"><span class="ic">📋</span><span><strong>Build Procedure:</strong>&nbsp;how this digital twin was built, from the Griffin data to the hosted service you are looking at. Code: github.com/1nkz-coder/Digital-Twin.</span></div>
+  <div id="steps"></div>
+</div>
+
+<div class="footer">Hosted on Render (API and dashboard) with a Neon Postgres database · <span id="health">checking API…</span></div>
 <script src="app.js"></script>
 </body>
 </html>

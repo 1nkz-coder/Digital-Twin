@@ -90,7 +90,7 @@ def _process(device_id):
             db.readings.c.device_id == device_id, db.readings.c.ts >= start)).order_by(db.readings.c.ts)).mappings().all())
         recs = TWIN.score_last(hist[["ts"] + RAW], n_new=len(pending))
         c.execute(insert(db.outputs), [dict(device_id=device_id, ts=r["ts"].to_pydatetime(), pA=r["pA"], zB=r["zB"], sC=r["sC"],
-                                            z_targets=r["z_targets"], a_contrib=r["a_contrib"], c_share=r["c_share"])
+                                            z_targets=r["z_targets"], a_contrib=r["a_contrib"], c_share=r["c_share"], pred=r["pred"])
                                        for r in recs])
         outs = pd.DataFrame(c.execute(select(db.outputs).where(and_(
             db.outputs.c.device_id == device_id, db.outputs.c.ts >= start)).order_by(db.outputs.c.ts)).mappings().all())
@@ -153,9 +153,15 @@ def _series(device_id, hours):
         r = pd.DataFrame(c.execute(select(db.readings).where(and_(db.readings.c.device_id == device_id, db.readings.c.ts > start))
                                    .order_by(db.readings.c.ts)).mappings().all())
         o = pd.DataFrame(c.execute(select(db.outputs.c.ts, db.outputs.c.status, db.outputs.c.fault_class, db.outputs.c.zB,
-                                          db.outputs.c.sC, db.outputs.c.explanation, db.outputs.c.pA, db.outputs.c.z_targets)
+                                          db.outputs.c.sC, db.outputs.c.explanation, db.outputs.c.pA, db.outputs.c.z_targets,
+                                          db.outputs.c.pred)
                                    .where(and_(db.outputs.c.device_id == device_id, db.outputs.c.ts > start))).mappings().all())
-    return r.merge(o, on="ts", how="left") if not o.empty else r
+    if o.empty: return r
+    for col, pre in (("pred", ""), ("z_targets", "z_")):
+        if col in o:
+            ex = pd.DataFrame([d if isinstance(d, dict) else {} for d in o.pop(col)], index=o.index)
+            o = o.join(ex.add_prefix(pre))
+    return r.merge(o, on="ts", how="left")
 
 
 def _clean(df):
@@ -177,7 +183,10 @@ def series(device_id: str = REPLAY_DEVICE, hours: int = Query(48, le=24 * 14)):
 def latest(device_id: str = REPLAY_DEVICE):
     df = _series(device_id, 1)
     if df.empty: return {}
-    rec = _clean(df.tail(1).drop(columns=["id", "device_id", "pA"], errors="ignore"))[0]
+    last = df.tail(1)
+    rec = _clean(last.drop(columns=["id", "device_id", "pA"], errors="ignore"))[0]
+    p = last["pA"].iloc[0] if "pA" in last else None
+    rec["p_fault"] = float(max(p[1:])) if isinstance(p, list) else None
     rec["classes"] = TWIN.cfg["classes"]
     return rec
 
@@ -239,3 +248,59 @@ def api_replay_reset(x_admin_token: Optional[str] = Header(None)):
         for t in (db.outputs, db.alerts, db.readings):
             c.execute(delete(t).where(t.c.device_id == REPLAY_DEVICE))
     return dict(ok=True)
+
+
+# ------------------------------------------------------------------ summary for the overview and degradation views
+@app.get("/api/summary")
+def summary(device_id: str = REPLAY_DEVICE):
+    with db.engine.connect() as c:
+        r = pd.DataFrame(c.execute(select(db.readings).where(db.readings.c.device_id == device_id)
+                                   .order_by(db.readings.c.ts)).mappings().all())
+        o = pd.DataFrame(c.execute(select(db.outputs.c.ts, db.outputs.c.status, db.outputs.c.pred)
+                                   .where(db.outputs.c.device_id == device_id)).mappings().all())
+        al = pd.DataFrame(c.execute(select(db.alerts.c.max_status, db.alerts.c.fault_class)
+                                    .where(db.alerts.c.device_id == device_id)).mappings().all())
+    if r.empty: return dict(n_records=0)
+    if not o.empty:
+        ex = pd.DataFrame([d if isinstance(d, dict) else {} for d in o.pop("pred")], index=o.index)
+        r = r.merge(o.join(ex), on="ts", how="left")
+    r["ts"] = pd.to_datetime(r.ts); day = r.G >= 50
+    span = r.ts.dt.date.nunique() * 96          # records expected on the days that have data
+    st = r.status.dropna().astype(int) if "status" in r else pd.Series(dtype=int)
+    out = dict(first_ts=r.ts.min().isoformat(), last_ts=r.ts.max().isoformat(), n_records=int(len(r)),
+               n_daytime=int(day.sum()), completeness=float(len(r) / span),
+               status_counts={str(k): int(v) for k, v in st[day.reindex(st.index, fill_value=False)].value_counts().items()},
+               alerts=dict(total=int(len(al)), fault=int((al.max_status == 2).sum()) if len(al) else 0,
+                           warning=int((al.max_status == 1).sum()) if len(al) else 0,
+                           by_class={str(int(k)): int(v) for k, v in al.fault_class.dropna().value_counts().items()} if len(al) else {},
+                           unclassified=int(al.fault_class.isna().sum()) if len(al) else 0),
+               means={k: (float(r.loc[day, k].mean()) if k in r and r.loc[day, k].notna().any() else None)
+                      for k in ("T1", "T2", "T3", "T4", "T5", "Ta", "G", "ws", "RH", "pv_P", "pvt_P")},
+               peak_G=float(r.G.max()) if r.G.notna().any() else None)
+    out["means"]["dT"] = float((r.T3 - r.T1)[day].mean()) if day.any() else None
+    # daily energy, insolation and performance index (measured / physics-expected), CUSUM as in Chapter 3
+    dg = TWIN.cfg.get("degradation", {}); g = r[r.G >= dg.get("G_min", 300)].copy(); days = []
+    r["date"] = r.ts.dt.date; g["date"] = g.ts.dt.date
+    for d, x in r.groupby("date"):
+        row = dict(date=str(d), H=float(x.G.clip(lower=0).sum() * 0.25 / 1000),
+                   E_pv=float(x.pv_P.clip(lower=0).sum() * 0.25), E_pvt=float(x.pvt_P.clip(lower=0).sum() * 0.25))
+        gx = g[g.date == d]
+        n_fault = int((x.status == 2).sum()) if "status" in x else 0
+        xd = x[x.G >= 50]
+        row.update(n_day=int(len(xd)), n_warn=int((xd.status == 1).sum()) if "status" in xd else 0,
+                   n_fault=int((xd.status == 2).sum()) if "status" in xd else 0,
+                   dT=float((xd.T3 - xd.T1).mean()) if len(xd) else None)
+        row["acute_fault"] = n_fault >= 4          # >= 1 h of Fault status: left out of the slow-degradation index
+        for m in ("pv", "pvt"):
+            e = gx.get(f"phys_{m}_P")
+            ok = e is not None and len(gx) >= 8 and e.sum() > 0 and not row["acute_fault"]
+            row[f"PI_{m}"] = float(gx[f"{m}_P"].sum() / e.sum()) if ok else None
+        days.append(row)
+    for m in ("pv", "pvt"):
+        s_ = 0.0
+        for row in days:
+            v = row[f"PI_{m}"]
+            if v is not None and dg: s_ = max(0.0, s_ + (dg["mu"] - v) - dg["k"])
+            row[f"cusum_{m}"] = s_
+    out["daily"] = days; out["degradation_ref"] = dg
+    return out
