@@ -1,0 +1,29 @@
+# Render Blueprint: API (FastAPI) + dashboard (static). Database: Neon Postgres via DATABASE_URL.
+services:
+  - type: web
+    name: pvt-twin-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: DEVICE_TOKENS
+        sync: false
+      - key: REPLAY_INTERVAL_S
+        value: "20"
+  - type: web
+    name: pvt-twin-dashboard
+    runtime: static
+    buildCommand: echo "window.API_BASE='$API_BASE';" > frontend/config.js
+    staticPublishPath: frontend
+    envVars:
+      - key: API_BASE
+        sync: false

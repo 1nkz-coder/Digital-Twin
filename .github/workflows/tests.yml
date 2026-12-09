@@ -13,5 +13,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
+          pip install fastapi httpx onnxruntime sqlalchemy
       - name: Test
         run: pytest -q
