@@ -43,6 +43,7 @@ python scripts/train_repeats.py seeds   # training seeds 1-4 (fixed tuned settin
 python scripts/train_repeats.py noise   # 1 % and 5 % noise variants
 python scripts/evaluate_twin.py         # replay, matched false-alarm test, curves, DeLong,
                                         # CUSUM sensitivity, seed and noise checks, SHAP consistency
+python scripts/explain_eval.py          # Model B and C explanations (gradient SHAP): consistency, stability
 ```
 
-Main outputs: `artifacts/twin_results.json` and `artifacts/fig_detection_fa.png`.
+Main outputs: `artifacts/twin_results.json`, `artifacts/shap_bc_results.json` and `artifacts/fig_detection_fa.png`.
