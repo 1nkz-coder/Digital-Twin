@@ -8,17 +8,18 @@ from . import config as C, features, seq_models as S
 
 
 class Twin:
-    def __init__(self, art=C.ARTIFACTS):
-        self.A = XGBClassifier(); self.A.load_model(str(art / "model_a.json"))
-        ra = json.load(open(art / "model_a_results.json")); self.FA = ra["features"]
-        b = pickle.load(open(art / "model_b_scalers.pkl", "rb")); self.bp = b["params"]; self.bsx, self.bsy = b["sx"], b["sy"]
+    def __init__(self, art=C.ARTIFACTS, suffix=""):
+        from pathlib import Path
+        art = Path(art); s = suffix
+        self.A = XGBClassifier(); self.A.load_model(str(art / f"model_a{s}.json")); self.FA = features.FEATURES_A
+        b = pickle.load(open(art / f"model_b{s}_scalers.pkl", "rb")); self.bp = b["params"]; self.bsx, self.bsy = b["sx"], b["sy"]
         self.B = S.PerfNet(len(features.B_INPUTS), len(features.B_TARGETS), self.bp["units"], self.bp["layers"], self.bp["dropout"], self.bp["bidir"])
-        self.B.load_state_dict(torch.load(art / "model_b.pt")); self.B.eval()
-        rs = json.load(open(art / "model_b_residual_sd.json")); self.bins = rs["bins"]; self.bsd = {int(k): np.array(v) for k, v in rs["sd"].items()}
-        c = pickle.load(open(art / "model_c_meta.pkl", "rb")); self.cp = c["params"]; self.csx = c["sx"]
+        self.B.load_state_dict(torch.load(art / f"model_b{s}.pt")); self.B.eval()
+        rs = json.load(open(art / f"model_b{s}_residual_sd.json")); self.bins = rs["bins"]; self.bsd = {int(k): np.array(v) for k, v in rs["sd"].items()}
+        c = pickle.load(open(art / f"model_c{s}_meta.pkl", "rb")); self.cp = c["params"]; self.csx = c["sx"]
         self.tauC = dict(low=c["tauC_low"], high=c["tauC_high"])
         self.Cm = S.AE(len(features.FEATURES_C), self.cp["units"], self.cp["latent"], self.cp["dropout"])
-        self.Cm.load_state_dict(torch.load(art / "model_c.pt")); self.Cm.eval()
+        self.Cm.load_state_dict(torch.load(art / f"model_c{s}.pt")); self.Cm.eval()
 
     def score(self, F):
         """Return pA [N,10], residuals r [N,5], zB [N], sC [N] for a frame of consecutive records."""

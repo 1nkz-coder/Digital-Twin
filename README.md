@@ -39,5 +39,10 @@ See `artifacts/model_a_results.json`, `artifacts/seq_models_results.json` and
 ```bash
 python scripts/tune_model_a.py 40 12   # Model A tuning (XGBoost run used; RF/SMOTE compared)
 python scripts/train_seq.py 20 20      # Models B and C
-python scripts/evaluate_twin.py        # sequential replay, McNemar, CUSUM sensitivity
+python scripts/train_repeats.py seeds   # training seeds 1-4 (fixed tuned settings)
+python scripts/train_repeats.py noise   # 1 % and 5 % noise variants
+python scripts/evaluate_twin.py         # replay, matched false-alarm test, curves, DeLong,
+                                        # CUSUM sensitivity, seed and noise checks, SHAP consistency
 ```
+
+Main outputs: `artifacts/twin_results.json` and `artifacts/fig_detection_fa.png`.

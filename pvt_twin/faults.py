@@ -166,12 +166,12 @@ def inject(df, episodes, rng, noise=C.NOISE):
     return d
 
 
-def make_stream(df_split, n_per_class, seed):
+def make_stream(df_split, n_per_class, seed, noise=C.NOISE):
     rng = np.random.default_rng(seed)
     eps = sample_episodes(df_split.reset_index(drop=True), n_per_class, rng)
-    return inject(df_split, eps, rng), eps
+    return inject(df_split, eps, rng, noise), eps
 
 
-def clean_stream(df_split, seed):
+def clean_stream(df_split, seed, noise=C.NOISE):
     rng = np.random.default_rng(10_000 + seed)
-    return inject(df_split, [], rng)
+    return inject(df_split, [], rng, noise)
